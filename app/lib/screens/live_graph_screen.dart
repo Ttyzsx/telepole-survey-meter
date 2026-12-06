@@ -27,11 +27,8 @@ class LiveGraphScreen extends StatefulWidget {
 }
 
 class _LiveGraphScreenState extends State<LiveGraphScreen> {
-  static const _windows = <Duration, String>{
-    Duration(minutes: 1): '1 นาที',
-    Duration(minutes: 5): '5 นาที',
-    Duration(minutes: 15): '15 นาที',
-  };
+  /// ช่วงเวลาที่เลือกได้ (นาที) — const Map ใช้ Duration เป็น key ไม่ได้ จึงเก็บเป็นตัวเลข
+  static const _windowMinutes = [1, 5, 15];
 
   Duration _window = const Duration(minutes: 5);
   late TrendMetric _metric = widget.initialMetric;
@@ -133,12 +130,13 @@ class _LiveGraphScreenState extends State<LiveGraphScreen> {
                     alignment: WrapAlignment.center,
                     spacing: 8,
                     children: [
-                      for (final entry in _windows.entries)
+                      for (final minutes in _windowMinutes)
                         ChoiceChip(
-                          label: Text(entry.value),
-                          selected: _window == entry.key,
-                          onSelected: (_) =>
-                              setState(() => _window = entry.key),
+                          label: Text('$minutes นาที'),
+                          selected: _window.inMinutes == minutes,
+                          onSelected: (_) => setState(
+                            () => _window = Duration(minutes: minutes),
+                          ),
                         ),
                     ],
                   ),
