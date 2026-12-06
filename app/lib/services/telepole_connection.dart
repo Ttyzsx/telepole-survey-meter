@@ -27,7 +27,12 @@ class TelepoleConnection extends ChangeNotifier {
   Reading? _latest;
 
   final List<Reading> _history = [];
-  static const int maxHistory = 300; // เก็บย้อนหลัง 5 นาที ที่ 1 Hz
+  /// เก็บย้อนหลังตามเวลา ไม่ใช่ตามจำนวน เพราะ firmware แต่ละตัวส่งถี่ไม่เท่ากัน
+  /// 15 นาทีตรงกับช่วงยาวสุดของหน้ากราฟสด
+  static const Duration historySpan = Duration(minutes: 15);
+
+  /// เพดานจำนวนจุด กันหน่วยความจำบวมถ้ามี firmware ส่งถี่มาก
+  static const int maxHistory = 3600;
 
   MeterCalibration _calibration = const MeterCalibration();
 
@@ -107,10 +112,7 @@ class TelepoleConnection extends ChangeNotifier {
 
     _integrate(reading);
     _latest = reading;
-    _history.add(reading);
-    if (_history.length > maxHistory) {
-      _history.removeRange(0, _history.length - maxHistory);
-    }
+    _appendHistory(reading);
     notifyListeners();
   }
 
@@ -184,13 +186,23 @@ class TelepoleConnection extends ChangeNotifier {
       if (reading == null) continue;
       _integrate(reading);
       _latest = reading;
-      _history.add(reading);
-      if (_history.length > maxHistory) {
-        _history.removeRange(0, _history.length - maxHistory);
-      }
+      _appendHistory(reading);
       updated = true;
     }
     if (updated) notifyListeners();
+  }
+
+  void _appendHistory(Reading reading) {
+    _history.add(reading);
+    final cutoff = reading.timestamp.subtract(historySpan);
+    var drop = 0;
+    while (drop < _history.length && _history[drop].timestamp.isBefore(cutoff)) {
+      drop++;
+    }
+    if (_history.length - drop > maxHistory) {
+      drop = _history.length - maxHistory;
+    }
+    if (drop > 0) _history.removeRange(0, drop);
   }
 
   /// สะสมปริมาณรังสี: uSv += uSv/h * (ช่วงเวลาจริงเป็นชั่วโมง)

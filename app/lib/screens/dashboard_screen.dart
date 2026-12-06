@@ -10,7 +10,9 @@ import '../services/telepole_connection.dart';
 import '../services/tick_service.dart';
 import '../theme.dart';
 import '../widgets/calibration_sheet.dart';
-import '../widgets/trend_chart.dart';
+import '../models/live_series.dart';
+import '../widgets/live_chart.dart';
+import 'live_graph_screen.dart';
 import 'sessions_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -28,7 +30,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final _recorder = SessionRecorder();
   final _settings = SettingsStore();
   Thresholds _thresholds = const Thresholds();
-  TrendMetric _trendMetric = TrendMetric.cps;
+  TrendMetric _trendMetric = TrendMetric.cpm;
 
   @override
   void initState() {
@@ -113,6 +115,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const SessionsScreen()),
+    );
+  }
+
+  Future<void> _openLiveGraph() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LiveGraphScreen(
+          connection: widget.connection,
+          thresholds: _thresholds,
+          initialMetric: _trendMetric,
+        ),
+      ),
     );
   }
 
@@ -210,6 +225,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onPressed: latest == null ? null : _toggleRecording,
               ),
               IconButton(
+                tooltip: 'กราฟสดเต็มจอ',
+                icon: const Icon(Icons.show_chart),
+                onPressed: _openLiveGraph,
+              ),
+              IconButton(
                 tooltip: 'บันทึกการสำรวจที่ผ่านมา',
                 icon: const Icon(Icons.history),
                 onPressed: _openSessions,
@@ -255,6 +275,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                   const SizedBox(height: 16),
                   _CpmCard(cpm: latest?.cpm, cps: latest?.cps, accent: accent),
+                  const SizedBox(height: 12),
+                  _TrendPanel(
+                    history: connection.history,
+                    thresholds: _thresholds,
+                    calibration: connection.calibration,
+                    metric: _trendMetric,
+                    color: accent,
+                    onMetricChanged: (m) => setState(() => _trendMetric = m),
+                    onExpand: _openLiveGraph,
+                  ),
                   const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -305,14 +335,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       onChanged: connection.setDemoBaseCpm,
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  _TrendPanel(
-                    history: connection.history,
-                    thresholds: _thresholds,
-                    calibration: connection.calibration,
-                    metric: _trendMetric,
-                    onMetricChanged: (m) => setState(() => _trendMetric = m),
-                  ),
                 ],
               ),
             ),
@@ -428,58 +450,82 @@ class _TrendPanel extends StatelessWidget {
   final Thresholds thresholds;
   final MeterCalibration calibration;
   final TrendMetric metric;
+  final Color color;
   final ValueChanged<TrendMetric> onMetricChanged;
+  final VoidCallback onExpand;
 
   const _TrendPanel({
     required this.history,
     required this.thresholds,
     required this.calibration,
     required this.metric,
+    required this.color,
     required this.onMetricChanged,
+    required this.onExpand,
   });
 
-  static const _labels = {
-    TrendMetric.cps: 'พัลส์ดิบรายวินาที ตอบสนองทันที',
-    TrendMetric.cpm: 'ค่าเฉลี่ย 60 วินาที นิ่งแต่ตามช้า',
-  };
+  /// กราฟบนหน้าหลักโชว์ 2 นาทีล่าสุด อยากดูนานกว่านี้กดขยายเต็มจอ
+  static const _window = Duration(minutes: 2);
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 250,
-      padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.outline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 12, bottom: 10, right: 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _labels[metric]!,
+    // firmware ที่ไม่ส่ง CPS (เช่นโค้ดคู่มือ) ซ่อนปุ่มสลับ แล้วแสดง CPM อย่างเดียว
+    final hasCps = history.any((r) => r.cps != null);
+    final shown = hasCps ? metric : TrendMetric.cpm;
+
+    return GestureDetector(
+      onTap: onExpand,
+      child: Container(
+        height: 240,
+        padding: const EdgeInsets.fromLTRB(8, 12, 12, 6),
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.outline),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 10, bottom: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration:
+                        BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'กราฟสด ${shown == TrendMetric.cps ? 'CPS' : 'CPM'} · 2 นาทีล่าสุด',
                     style: const TextStyle(
                         color: AppTheme.textMuted, fontSize: 12),
                   ),
-                ),
-                _MetricToggle(metric: metric, onChanged: onMetricChanged),
-              ],
+                  const Spacer(),
+                  if (hasCps)
+                    _MetricToggle(metric: shown, onChanged: onMetricChanged),
+                  IconButton(
+                    tooltip: 'ขยายเต็มจอ',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.open_in_full, size: 18),
+                    onPressed: onExpand,
+                  ),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: TrendChart(
-              history: history,
-              thresholds: thresholds,
-              calibration: calibration,
-              metric: metric,
+            Expanded(
+              child: LiveChart(
+                history: history,
+                window: _window,
+                metric: shown,
+                thresholds: thresholds,
+                calibration: calibration,
+                color: color,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

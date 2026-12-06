@@ -54,6 +54,11 @@ jobs:
         continue-on-error: true
         run: flutter analyze
 
+      # รันเฉพาะไฟล์เทสของเรา ไม่รัน test/widget_test.dart ที่ flutter create สร้างทิ้งไว้
+      - name: Unit tests
+        working-directory: app
+        run: flutter test test/live_series_test.dart
+
       - name: Build release APK
         working-directory: app
         run: flutter build apk --release
